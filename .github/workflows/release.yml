@@ -1,0 +1,39 @@
+# A tag vX.Y.Z publishes the package to npm and then creates the GitHub release. Nothing is published from a branch
+# push. npm trusted publishing authenticates the publish over OIDC, so there is no token: the package's settings on
+# npmjs.com name this repository and this workflow file, and the job needs id-token: write. It needs npm 11.5.1 or
+# later, which the pinned Node ships, and adds a provenance statement on its own. The tag has to match the version in
+# package.json. A version that is already on npm, such as 0.1.0 published by hand, is skipped (scripts/publish.sh).
+# The release is a separate job, so the job that publishes never holds write access to the repository. Its notes are
+# the version's section of CHANGELOG.md, and a release that already exists is left alone (scripts/github-release.sh).
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d  # v5.2.9
+      - run: mise run test
+      - name: Check that the tag matches package.json
+        run: test "v$(mise x -- node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Publish to npm unless this version is already there
+        run: mise run publish
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d  # v5.2.9
+      - name: Create the GitHub release with the CHANGELOG section as notes
+        run: mise run github-release
+        env:
+          GH_TOKEN: ${{ github.token }}
